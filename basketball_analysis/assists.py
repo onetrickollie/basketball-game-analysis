@@ -18,7 +18,7 @@ import argparse
 import json
 from pathlib import Path
 
-from rebounds import validate_event
+from .rebounds import validate_event
 
 
 def attribute_assists(events):

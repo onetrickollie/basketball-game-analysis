@@ -1,6 +1,6 @@
 """Attribute rebounds from annotated game events.
 
-Pass a JSON array to `python rebounds.py events.json` or call
+Pass a JSON array to `python -m basketball_analysis.rebounds events.json` or call
 `attribute_rebounds(events)`. Each event has:
 
 - time: elapsed video seconds, in nondecreasing order.

@@ -1,11 +1,27 @@
-"""Serve the agent progress board on the local machine."""
+"""Serve agent progress and video reviews on the local machine."""
 import argparse
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 DASHBOARD = Path(__file__).resolve().parent
+PROJECT = DASHBOARD.parent
+LATEST_RUN = "runs/duke-ttu-tip-to-10min"
+RIM_DEMO = "runs/archive/five-minute-benchmarks/rim-benchmark"
+REVIEW_LINKS = {
+    "/review": f"/{LATEST_RUN}/automatic-run/review.html",
+    "/rim-demo": f"/{RIM_DEMO}/rim-review.html",
+    "/annotate": "/basketball_analysis/web/annotate.html",
+}
+MEDIA_DIRS = tuple(PROJECT / folder for folder in (LATEST_RUN, RIM_DEMO, "assets/videos"))
+MEDIA_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".json": "application/json",
+    ".csv": "text/csv; charset=utf-8",
+    ".jpg": "image/jpeg",
+    ".mp4": "video/mp4",
+}
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
@@ -30,7 +46,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.respond(head=True)
 
     def respond(self, head=False):
-        path = urlsplit(self.path).path
+        path = unquote(urlsplit(self.path).path)
         try:
             if path == "/api/state":
                 payload = json.dumps(read_state(), allow_nan=False).encode()
@@ -38,8 +54,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
             elif path in ASSETS:
                 file, mime = ASSETS[path]
                 payload = (DASHBOARD / file).read_bytes()
+            elif path in REVIEW_LINKS:
+                self.send_response(302)
+                self.send_header("Location", REVIEW_LINKS[path])
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
             else:
-                self.send_error(404)
+                file = (PROJECT / path.lstrip("/")).resolve()
+                allowed = file == PROJECT / REVIEW_LINKS["/annotate"].lstrip("/")
+                if file.suffix in MEDIA_TYPES and (allowed or any(file.is_relative_to(folder) for folder in MEDIA_DIRS)):
+                    self.serve_media(file, head)
+                else:
+                    self.send_error(404)
                 return
         except (OSError, ValueError) as exc:
             self.log_error("%s", exc)
@@ -53,6 +81,59 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
         if not head:
             self.wfile.write(payload)
+
+    def serve_media(self, file, head):
+        try:
+            source = file.open("rb")
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+            self.send_error(404)
+            return
+
+        with source:
+            size = file.stat().st_size
+            start, end = 0, size - 1
+            range_header = self.headers.get("Range")
+            if range_header:
+                try:
+                    unit, spec = range_header.split("=", 1)
+                    first, last = spec.split("-", 1)
+                    if unit != "bytes":
+                        raise ValueError
+                    if first:
+                        start = int(first)
+                        end = min(end, int(last)) if last else end
+                    else:
+                        start = max(0, size - int(last))
+                    if not 0 <= start <= end < size:
+                        raise ValueError
+                except ValueError:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+
+            remaining = end - start + 1
+            self.send_response(206 if range_header else 200)
+            self.send_header("Content-Type", MEDIA_TYPES[file.suffix])
+            self.send_header("Content-Length", str(remaining))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            if range_header:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            if head:
+                return
+            source.seek(start)
+            try:
+                while remaining:
+                    chunk = source.read(min(1 << 20, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
     def log_request(self, code="-", size="-"):
         if str(code).startswith(("4", "5")):

@@ -12,7 +12,7 @@ def load(path):
     with path.open(encoding="utf-8-sig", newline="") as file:
         rows = [(float(row["time"]), row["result"].strip().lower()) for row in csv.DictReader(file)]
     if any(not math.isfinite(t) or t < 0 or result not in RESULTS for t, result in rows):
-        raise ValueError("CSV 需要有效的视频秒数，result 必须是 made、missed 或 unknown。")
+        raise ValueError("The CSV must contain valid video times in seconds and a result of made, missed, or unknown.")
     return sorted(rows)
 
 

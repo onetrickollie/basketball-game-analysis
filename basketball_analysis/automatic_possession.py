@@ -11,7 +11,7 @@ import json
 import math
 from pathlib import Path
 
-from courtvision import rim_at
+from .courtvision import rim_at
 
 
 @dataclass(frozen=True)

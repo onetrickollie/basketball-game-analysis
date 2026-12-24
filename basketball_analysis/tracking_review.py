@@ -6,7 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 
-TEMPLATE = Path(__file__).with_name("tracking_review.html")
+TEMPLATE = Path(__file__).parent / "web" / "tracking_review.html"
 
 
 def review_data(video, spans, diagnostics, events, rim_at):

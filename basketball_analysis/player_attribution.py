@@ -3,7 +3,7 @@
 import math
 import re
 
-from rebounds import attribute_rebounds, validate_event
+from .rebounds import attribute_rebounds, validate_event
 
 
 def track_at_actor(window, actor):

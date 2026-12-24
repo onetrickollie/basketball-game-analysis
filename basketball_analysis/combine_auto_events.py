@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from evaluate_auto_events import HUMAN_FIELDS, read_events, seconds
+from .evaluate_auto_events import HUMAN_FIELDS, read_events, seconds
 
 
 def load(path, video=None):

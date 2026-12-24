@@ -14,13 +14,15 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
-from player_attribution import link_player_events
-from player_stats import player_stat_lines
-from tracking_review import write_tracking_review
+from .player_attribution import link_player_events
+from .player_stats import player_stat_lines
+from .tracking_review import write_tracking_review
 
 
 MIN_TRACK_POINTS = 4
 BALL_LABELS = {"ball", "basketball", "sports ball"}
+DEFAULT_YOLO_WEIGHTS = Path(__file__).resolve().parents[1] / "assets/models/yolo11n.pt"
+CONFLICTING_OUTCOMES = "Ball tracks gave conflicting results for the same shot."
 
 
 @dataclass(frozen=True)
@@ -70,13 +72,13 @@ def classify(track, span, crossings=None):
         below = any(p.y > 0.23 and abs(p.x) < 0.52 for p in following)
         away = any(p.y > 0.28 and abs(p.x) > 0.72 for p in following)
         if gap > 0.16:
-            result, reason = "unknown", "篮圈附近轨迹断续"
+            result, reason = "unknown", "The ball track was interrupted near the rim."
         elif abs(cross_x) < 0.34 and below:
-            result, reason = "made", "球向下穿过篮圈中心附近，随后出现在篮圈下方"
+            result, reason = "made", "The ball descended near the center of the rim and continued below it."
         elif abs(cross_x) > 0.61 and away and not below:
-            result, reason = "missed", "球下降时经过篮圈外侧，随后仍在外侧"
+            result, reason = "missed", "The ball descended beside the rim and stayed outside."
         else:
-            result, reason = "unknown", "篮圈附近有球，但落点证据不足"
+            result, reason = "unknown", "The ball was detected near the rim, but the outcome was unclear."
         if crossings is not None:
             crossing.update(decision="candidate", result=result, reason=reason)
         trace = [p for p in track if when - 0.65 <= p.time <= when + 0.30]
@@ -259,8 +261,8 @@ class Tracks:
                 continue
             previous = merged[-1]
             if {previous.result, event.result} == {"made", "missed"}:
-                merged[-1] = Shot(previous.time, "unknown", "同一时刻的球轨迹给出相反判断", span, previous.trace)
-            elif previous.result == "unknown" and "相反" not in previous.reason:
+                merged[-1] = Shot(previous.time, "unknown", CONFLICTING_OUTCOMES, span, previous.trace)
+            elif previous.result == "unknown" and previous.reason != CONFLICTING_OUTCOMES:
                 merged[-1] = event if event.result != "unknown" else previous
         return merged
 
@@ -304,18 +306,18 @@ def read_spans(path):
         start, end = span["start"], span["end"]
         keys = span["anchors"]
         if not math.isfinite(start) or not math.isfinite(end) or not 0 <= start < end or start < stop or not keys:
-            raise ValueError("标注区间必须非空、按时间排列且不重叠，每段至少标记一次篮圈。")
+            raise ValueError("Enter nonempty spans in chronological order with no overlap and at least one rim anchor per span.")
         previous = -1
         for key in keys:
             t, x, y, w = (key[k] for k in ("time", "x", "y", "width"))
             if not all(math.isfinite(v) for v in (t, x, y, w)):
-                raise ValueError("篮圈标注包含无效数字。")
+                raise ValueError("A rim anchor contains an invalid number.")
             if not start <= t <= end or t <= previous or not 0 < x < 1 or not 0 < y < 1 or not 0 < w < 0.5:
-                raise ValueError("篮圈锚点必须位于该区间、按时间排列，坐标和宽度按视频尺寸归一化。")
+                raise ValueError("Rim anchors must be within their span and in chronological order, with normalized coordinates and width.")
             previous = t
         stop = end
     if not spans:
-        raise ValueError("请至少导出一个篮圈标注区间。")
+        raise ValueError("Export at least one span with a rim anchor.")
     return spans
 
 
@@ -483,11 +485,11 @@ def scan(video, spans, args):
 
     capture = cv2.VideoCapture(str(video))
     if not capture.isOpened():
-        raise ValueError("无法打开视频。")
+        raise ValueError("Could not open the video.")
     try:
         fps = capture.get(cv2.CAP_PROP_FPS)
         if not math.isfinite(fps) or fps <= 0:
-            raise ValueError("无法读取视频帧率。请先转为恒定帧率 MP4。")
+            raise ValueError("Could not read the video frame rate. Convert it to a constant-frame-rate MP4.")
         backend = getattr(args, "ball_backend", "yolo")
         if backend == "basketball-v2":
             model = LocalBasketballDetector(args.weights, args.device)
@@ -504,7 +506,7 @@ def scan(video, spans, args):
             ball_class = next((i for i, name in model.names.items()
                                if name.lower() in BALL_LABELS), None)
             if ball_class is None:
-                raise ValueError("模型需要包含 sports ball、basketball 或 ball 类别。")
+                raise ValueError("The model must contain a sports ball, basketball, or ball class.")
         events, diagnostics = [], []
         trace_tracking = getattr(args, "trace_tracking", False)
         for number, span in enumerate(spans, start=1):
@@ -514,11 +516,11 @@ def scan(video, spans, args):
             samples = frames_with_ball = 0
             frame_number = first
             next_sample = span["start"]
-            print(f"分析区间 {number}/{len(spans)}：{span['start']:.1f}–{span['end']:.1f}s", flush=True)
+            print(f"Analyzing interval {number}/{len(spans)} ({span['start']:.1f}–{span['end']:.1f}s)", flush=True)
             while frame_number / fps < span["end"]:
                 ok, frame = capture.read()
                 if not ok:
-                    raise ValueError("标注区间超出可解码视频范围。请缩短最后一个区间。")
+                    raise ValueError("The span extends past the last decodable frame. Shorten the final span.")
                 when = frame_number / fps
                 frame_number += 1
                 if when + 1e-9 < next_sample:
@@ -654,7 +656,7 @@ def player_evidence_html(video, evidence):
 
 def write_review(video, output, rows, diagnostics, player_stats=None, player_evidence=(),
                  *, review_directory=None):
-    labels = {"made": "候选命中", "missed": "候选未中", "unknown": "需复核"}
+    labels = {"made": "Made", "missed": "Missed", "unknown": "Needs review"}
     cards = []
     for row in rows:
         cards.append(f'<article data-result="{row["result"]}"><h2>{row["time"]:.2f}s · {labels[row["result"]]}</h2>'
@@ -667,7 +669,7 @@ def write_review(video, output, rows, diagnostics, player_stats=None, player_evi
     )
     counts = " · ".join(f'{label} {sum(row["result"] == result for row in rows)}'
                         for result, label in labels.items())
-    tracking_link = (' · <a href="tracking-review.html">篮圈与球轨迹审核</a>'
+    tracking_link = (' · <a href="tracking-review.html">Rim and ball tracking review</a>'
                      if (output / "tracking-review.html").is_file() else "")
     video_path = video.resolve()
     try:
@@ -687,9 +689,9 @@ def write_review(video, output, rows, diagnostics, player_stats=None, player_evi
         if items:
             findings = f'<aside class="findings" lang="en"><h2>Latest findings</h2><ul>{items}</ul></aside>'
     if rows:
-        summary = "<p>时间是视频时间，指球下降经过篮圈高度的时刻。片段可直接播放。</p>"
-        playback = f"""<p><label>筛选 <select id="filter"><option value="">全部</option>
-<option value="made">候选命中</option><option value="missed">候选未中</option><option value="unknown">需复核</option>
+        summary = "<p>Timestamps show the estimated rim-height crossing, measured from the start of the video.</p>"
+        playback = f"""<p><label>Filter <select id="filter"><option value="">All outcomes</option>
+<option value="made">Made</option><option value="missed">Missed</option><option value="unknown">Needs review</option>
 </select></label></p><section>{''.join(cards)}</section>
 <script>document.querySelector('#filter').onchange = e => document.querySelectorAll('article').forEach(
  card => {{card.hidden = !!e.target.value && card.dataset.result !== e.target.value; if (card.hidden) card.querySelector('video').pause();}});
@@ -704,8 +706,8 @@ def write_review(video, output, rows, diagnostics, player_stats=None, player_evi
 It accepted a ball detection in {ball_frames:,} of {total_frames:,} sampled frames.
 There are no candidate replay clips for this run.</p></aside>"""
         playback = ""
-    content = f"""<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>投篮视频审核</title><style>
+    content = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shot review</title><style>
 body{{margin:2rem auto;padding:0 1rem;max-width:1050px;font:16px system-ui;background:#121720;color:#edf1f8}}
 section{{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:1rem;margin-top:1rem}}
 article,table{{background:#1d2634;border-radius:12px;padding:1rem}} td,th{{text-align:left;padding:.35rem .65rem}}
@@ -724,9 +726,9 @@ aside.findings li{{margin:.4rem 0}}
 .team table{{width:100%;padding:0;font-variant-numeric:tabular-nums}}
 .event-evidence{{margin:1.5rem 0;overflow-x:auto}}
 .event-evidence h2{{font-size:1.25rem}}
-</style><h1>投篮视频审核</h1><p>{html.escape(video.name)} · {counts}</p>
-{summary}<p><a href="events.csv">事件 CSV</a> ·
-<a href="diagnostics.json">球轨迹和检测诊断</a>{tracking_link}</p>
+</style><h1>Shot review</h1><p>{html.escape(video.name)} · {counts}</p>
+{summary}<p><a href="events.csv">Events CSV</a> ·
+<a href="diagnostics.json">Ball track diagnostics</a>{tracking_link}</p>
 {findings}
 {source_player}
 {player_stats_html(player_stats, sampled=bool(player_evidence))}
@@ -750,7 +752,7 @@ def main():
     parser.add_argument("--player-tracks", action="append", default=[], metavar="NAME=PATH",
                         help="A jersey track file used to resolve actor anchors in player events.")
     parser.add_argument("--jersey-color", action="append", default=[], help="A team color to show in the report.")
-    parser.add_argument("--weights", default="yolo11n.pt")
+    parser.add_argument("--weights", default=str(DEFAULT_YOLO_WEIGHTS))
     parser.add_argument("--ball-backend", choices=("yolo", "rfdetr", "basketball-v2"), default="yolo",
                         help="Ball detector. basketball-v2 expects a local Transformers model directory.")
     parser.add_argument("--device", default=None, help="cpu, mps, or GPU index")
@@ -779,12 +781,12 @@ def main():
     if not args.refresh_review and args.rim_outcome_pass and args.ball_backend != "basketball-v2":
         parser.error("--rim-outcome-pass requires --ball-backend basketball-v2.")
     if not args.video.is_file():
-        parser.error("请检查视频文件路径。")
+        parser.error("The video file could not be found.")
     if not args.refresh_review and (
         args.spans is None or args.out.exists() or not shutil.which("ffmpeg")
         or not 4 <= args.sample_fps <= 120 or not 0 < args.conf <= 1 or args.imgsz < 32
     ):
-        parser.error("检查视频文件、ffmpeg、参数和输出路径。请使用不存在的输出目录。")
+        parser.error("Check the video, FFmpeg, and analysis options. Choose a new output directory.")
     try:
         player_events = json.loads(args.player_events.read_text(encoding="utf-8-sig")) if args.player_events else []
         track_windows = {}
@@ -820,8 +822,8 @@ def main():
                          review_directory=args.out)
             staged.rename(args.out)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, ImportError, subprocess.SubprocessError) as exc:
-        sys.exit(f"分析失败：{exc}")
-    print(f"生成 {len(events)} 个候选。打开 {args.out / 'review.html'}")
+        sys.exit(f"Analysis failed: {exc}")
+    print(f"Generated {len(events)} shot candidates. Open {args.out / 'review.html'}.")
 
 
 if __name__ == "__main__":

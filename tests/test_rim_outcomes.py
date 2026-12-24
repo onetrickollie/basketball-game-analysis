@@ -1,6 +1,6 @@
 import unittest
 
-from courtvision import Point, classify_approach
+from basketball_analysis.courtvision import Point, classify_approach
 
 
 class RimOutcomeTests(unittest.TestCase):

@@ -2,6 +2,18 @@
 
 A local video-analysis prototype for basketball footage. It tracks the ball near the rim, flags shot attempts, and classifies outcomes as made, missed, or unresolved. It exports event clips, a browser review page, and data for comparison with a hand count.
 
+## Project layout
+
+| Folder | Contents |
+| --- | --- |
+| `basketball_analysis/` | Python analysis tools and browser pages |
+| `assets/videos/` | Local source footage and trimmed clips |
+| `assets/models/` | Local model weights and configurations |
+| `assets/calibration/` | Saved rim spans |
+| `runs/` | Generated reports and overlays, with earlier results under `runs/archive/` |
+| `evaluation/` and `tests/` | Reviewed event references and regression tests |
+| `dashboard/` | Local agent work board |
+
 ## Run locally
 
 Use Python 3.11 or 3.12 and install FFmpeg. On macOS, install FFmpeg with `brew install ffmpeg`.
@@ -10,17 +22,19 @@ Use Python 3.11 or 3.12 and install FFmpeg. On macOS, install FFmpeg with `brew 
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+mkdir -p assets/videos assets/models
 ```
 
-1. Open [annotate.html](annotate.html) in a browser and choose your local MP4.
-2. Select a continuous stretch of live play. Mark both edges of the rim at the start and add anchors whenever the camera pans or zooms. End the span before a camera cut. Export `spans.json`.
-3. Run the analyzer with a new output directory and open `game-run/review.html` in your browser.
+1. Put your MP4 in `assets/videos/` and open [annotate.html](basketball_analysis/web/annotate.html) in a browser.
+2. Select a continuous stretch of live play. Mark both edges of the rim at the start and add anchors whenever the camera pans or zooms. End the span before a camera cut. Export `assets/calibration/game-spans.json`.
+3. Run the analyzer from the project root with a new output directory and open `runs/game/review.html` in your browser.
 
 ```bash
-python courtvision.py game.mp4 --spans spans.json --out game-run --tracking-review
+python -m basketball_analysis.courtvision assets/videos/game.mp4 \
+  --spans assets/calibration/game-spans.json --out runs/game --tracking-review
 ```
 
-The default detector downloads `yolo11n.pt` on first use. Use `--weights /path/to/model.pt` to supply compatible local weights. A constant-frame-rate MP4 keeps annotation and analysis times aligned.
+The default detector looks for `assets/models/yolo11n.pt` and downloads it on first use if needed. Use `--weights /path/to/model.pt` to supply compatible local weights. A constant-frame-rate MP4 keeps annotation and analysis times aligned.
 
 | Output | Use |
 | --- | --- |
@@ -37,32 +51,36 @@ This optional workflow uses two local assets from the [ClutchMetrics model repos
 
 ```bash
 python -m pip install rfdetr transformers
+mkdir -p runs/rim-input
 
-python automatic_rim.py detect game.mp4 --weights /path/to/clutch-rfdetr-nano.pth \
-  --device cpu --sample-fps 4 --out rim-predictions.json
-python automatic_rim.py export rim-predictions.json \
-  --video game.mp4 --out auto-spans.json
+python -m basketball_analysis.automatic_rim detect assets/videos/game.mp4 \
+  --weights assets/models/clutch-rfdetr-nano.pth --device cpu --sample-fps 4 \
+  --out runs/rim-input/rim-predictions.json
+python -m basketball_analysis.automatic_rim export runs/rim-input/rim-predictions.json \
+  --video assets/videos/game.mp4 --out runs/rim-input/auto-spans.json
 
-python courtvision.py game.mp4 --spans auto-spans.json --out auto-run \
-  --ball-backend basketball-v2 --weights /path/to/basketball-v2 \
+python -m basketball_analysis.courtvision assets/videos/game.mp4 \
+  --spans runs/rim-input/auto-spans.json --out runs/auto-run \
+  --ball-backend basketball-v2 --weights assets/models/clutchmetrics-v2 \
   --device cpu --sample-fps 30 --rim-outcome-pass --tracking-review
 ```
 
-On Apple Silicon, try `--device mps` for model inference. To use manual calibration with Basketball V2, pass your exported `spans.json` instead of `auto-spans.json`. On the five-minute benchmark, sampling rims at 1 Hz gave the correct outcomes on both reviewed attempts.
+On Apple Silicon, try `--device mps` for model inference. To use manual calibration with Basketball V2, pass your exported `game-spans.json` as the span file. On the five-minute benchmark, sampling rims at 1 Hz gave the correct outcomes on both reviewed attempts.
 
 To add the overlays to an existing run that saved tracking traces, use its original video and spans:
 
 ```bash
-python courtvision.py game.mp4 --spans spans.json --out game-run \
-  --refresh-review --tracking-review
+python -m basketball_analysis.courtvision assets/videos/game.mp4 \
+  --spans assets/calibration/game-spans.json --out runs/game --refresh-review --tracking-review
 ```
 
 ## Verify the results
 
-Record each live shot independently in [annotate.html](annotate.html), then export `truth.csv` and compare it with the run.
+Record each live shot independently in [annotate.html](basketball_analysis/web/annotate.html), then export `truth.csv` and compare it with the run.
 
 ```bash
-python evaluate.py truth.csv game-run/events.csv --diagnostics game-run/diagnostics.json
+python -m basketball_analysis.evaluate truth.csv runs/game/events.csv \
+  --diagnostics runs/game/diagnostics.json
 ```
 
 Inspect both video-wide and analyzed-interval metrics. Camera cuts, ball occlusion, low resolution, and ambiguous single-view rim crossings can cause missed attempts or incorrect outcomes. The automatic rim workflow has been checked on a short broadcast sample, so verify each new recording against your own labels.

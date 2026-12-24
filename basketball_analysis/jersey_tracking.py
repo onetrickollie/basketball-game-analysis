@@ -17,6 +17,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .courtvision import DEFAULT_YOLO_WEIGHTS
+
 
 @dataclass
 class Track:
@@ -191,7 +193,7 @@ def write_tracks(output, tracks, sample_count, video, interval, frame_size):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path)
-    parser.add_argument("--weights", type=Path, default=Path(".venv/model/yolo11n.pt"))
+    parser.add_argument("--weights", type=Path, default=DEFAULT_YOLO_WEIGHTS)
     parser.add_argument("--start", type=float, required=True)
     parser.add_argument("--end", type=float, required=True)
     parser.add_argument("--court", required=True, help="JSON normalized court polygon")

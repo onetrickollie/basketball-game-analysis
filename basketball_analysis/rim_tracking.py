@@ -8,7 +8,7 @@ from pathlib import Path
 
 import cv2
 
-from courtvision import read_spans
+from .courtvision import read_spans
 
 
 @dataclass(frozen=True)

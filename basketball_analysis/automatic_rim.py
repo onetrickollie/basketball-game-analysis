@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from statistics import median
 
-from courtvision import read_spans, rim_at
+from .courtvision import read_spans, rim_at
 
 RAW_THRESHOLD = 0.10
 

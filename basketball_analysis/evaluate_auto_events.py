@@ -14,7 +14,7 @@ import json
 import math
 from pathlib import Path
 
-from evaluate import match, ratio
+from .evaluate import match, ratio
 
 KINDS = {"shot": {"made", "missed"}, "rebound": {"offensive", "defensive"}}
 ATTRIBUTES = ("result", "attempt_points", "team", "player")

@@ -6,7 +6,7 @@ import json
 import math
 from pathlib import Path
 
-from courtvision import BALL_LABELS, LocalBasketballDetector, read_spans, rim_at
+from .courtvision import BALL_LABELS, LocalBasketballDetector, read_spans, rim_at
 
 
 @dataclass

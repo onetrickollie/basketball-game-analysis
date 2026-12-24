@@ -2,8 +2,8 @@
 
 import re
 
-from assists import attribute_assists
-from rebounds import attribute_rebounds
+from .assists import attribute_assists
+from .rebounds import attribute_rebounds
 
 
 def player_stat_lines(events, jersey_colors=()):
