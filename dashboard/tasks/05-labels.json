@@ -1,0 +1,9 @@
+{
+  "title": "Hand-label comparison",
+  "owner": "Orchestrator",
+  "status": "blocked",
+  "detail": "Match independent hand labels to the machine timeline.",
+  "updated_at": "2026-12-23T07:16:54.998775+00:00",
+  "blocker": "Waiting for a truth.csv from the manual review.",
+  "show_on_board": false
+}

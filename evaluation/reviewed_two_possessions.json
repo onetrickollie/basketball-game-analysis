@@ -1,0 +1,12 @@
+{
+  "source": "manual_reference",
+  "video": "nba-first-5min.mp4",
+  "notes": "The user independently supplied the four event types and jerseys in order. The approximate video times come from a separate human review. These two sampled possessions are the evaluation scope, not a full-clip tally. Shot time is when the ball reaches rim height, not the release.",
+  "reviewed_windows": [[248.4, 251.2], [284.25, 287.5]],
+  "events": [
+    {"time": 249.65, "kind": "shot", "result": "missed", "attempt_points": 3, "team": "White", "player": "4"},
+    {"time": 250.64, "kind": "rebound", "result": "defensive", "team": "Blue", "player": "30"},
+    {"time": 285.75, "kind": "shot", "result": "missed", "attempt_points": 3, "team": "White", "player": "3"},
+    {"time": 286.44, "kind": "rebound", "result": "defensive", "team": "Blue", "player": "30"}
+  ]
+}

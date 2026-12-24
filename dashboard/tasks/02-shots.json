@@ -1,0 +1,9 @@
+{
+  "title": "Shot tracking",
+  "owner": "Shot tracking agent",
+  "status": "review",
+  "detail": "Verified both reviewed shot times using the local ball detector and automatically detected rims.",
+  "updated_at": "2026-12-24T10:58:56.197797+00:00",
+  "result": "At 1 Hz rim sampling both misses classified correctly. At 4 Hz the first miss was classified as a make.",
+  "blocker": "A ball descending beside the hoop can project down the rim center. Made-basket footage is needed to validate the outcome rule."
+}

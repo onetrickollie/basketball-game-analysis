@@ -1,0 +1,9 @@
+{
+  "title": "Assists",
+  "owner": "Assist agent",
+  "status": "review",
+  "detail": "Implemented assist attribution from completed passes and made shots.",
+  "updated_at": "2026-12-23T07:18:59.617250+00:00",
+  "result": "15 attribution cases, 2 validation cases, and a CLI round trip passed.",
+  "blocker": "Real-game testing needs player identities, completed passes, and possession events."
+}

@@ -1,0 +1,9 @@
+{
+  "title": "Three-point range",
+  "owner": "Shot range agent",
+  "status": "review",
+  "detail": "Fit court geometry from the painted lane and visible arc. Used machine foot observations before release.",
+  "result": "Automatically confirmed one three-pointer. The other was too close to the line to confirm; nearby checks agreed with the abstention.",
+  "blocker": "The first shot needs higher-precision ground contact or a validated officiating cue.",
+  "updated_at": "2026-12-24T10:00:33.021276+00:00"
+}

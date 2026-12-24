@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rim and ball review</title>
+<style>
+body { margin: 0 auto; max-width: 1000px; padding: 1.5rem; background: #161b22; color: #edf2f7; font: 1rem system-ui, sans-serif; }
+h1 { margin-top: .6rem; }
+a { color: #9bceff; }
+.controls { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; margin: 1rem 0; }
+button, select { border: 1px solid #7e8c9a; border-radius: .35rem; background: #243040; color: inherit; font: inherit; padding: .45rem .75rem; }
+button { cursor: pointer; }
+button:disabled, select:disabled { opacity: .45; cursor: default; }
+.stage { position: relative; }
+video { display: block; width: 100%; background: #090c10; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#status { margin: .75rem 0; font-variant-numeric: tabular-nums; }
+</style>
+<a href="review.html">Back to shot review</a>
+<h1>Rim and ball review</h1>
+<div class="controls">
+  <button type="button" id="previous-anchor" disabled>Previous rim anchor</button>
+  <button type="button" id="next-anchor" disabled>Next rim anchor</button>
+  <button type="button" id="previous-ball" disabled>Previous ball sample</button>
+  <button type="button" id="next-ball" disabled>Next ball sample</button>
+</div>
+<div class="controls">
+  <label>Shot candidate <select id="shots"><option value="">Select a shot</option></select></label>
+  <button type="button" id="jump" disabled>Jump to shot</button>
+  <label><input type="checkbox" id="rim-overlay" checked> Show rim overlay</label>
+  <label><input type="checkbox" id="ball-overlay" checked> Show ball overlay</label>
+</div>
+<div class="stage">
+  <video id="video" controls playsinline muted preload="metadata" src="tracking-review-footage.mp4"></video>
+  <canvas id="canvas" aria-hidden="true"></canvas>
+</div>
+<p id="status" aria-live="off">Loading video</p>
+<p>Green is a supplied rim anchor. Blue is the rim estimated between anchors.<br>
+Yellow rings mark main-pass ball detections on this frame. Purple rings mark zoomed-pass detections.
+Orange dots mark recent saved detections used in the selected shot decision.</p>
+<script type="application/json" id="review-data">__TRACKING_REVIEW_DATA__</script>
+<script>
+const $ = id => document.getElementById(id);
+const data = JSON.parse($("review-data").textContent);
+const video = $("video");
+const canvas = $("canvas");
+const ctx = canvas.getContext("2d");
+const anchorFrames = Object.keys(data.rims).map(Number).filter(frame => data.rims[frame][3]);
+const sampleFrames = Object.keys(data.samples).map(Number);
+const rimToggle = $("rim-overlay");
+const ballToggle = $("ball-overlay");
+const shots = $("shots");
+const jumpButton = $("jump");
+const startFrame = Number(Object.keys(data.rims)[0] ?? data.first);
+let frame = startFrame;
+let ready = false;
+
+canvas.width = data.width;
+canvas.height = data.height;
+video.style.aspectRatio = data.width + " / " + data.height;
+
+function videoTime(time) {
+  return Math.floor(time / 60) + ":" + (time % 60).toFixed(3).padStart(6, "0");
+}
+
+for (const [index, shot] of data.shots.entries()) {
+  shots.add(new Option(videoTime(shot.time) + " · " + shot.result, index));
+}
+shots.disabled = !data.shots.length;
+
+const navigation = [
+  [$("previous-anchor"), anchorFrames, -1],
+  [$("next-anchor"), anchorFrames, 1],
+  [$("previous-ball"), sampleFrames, -1],
+  [$("next-ball"), sampleFrames, 1],
+];
+
+function adjacent(frames, current, direction) {
+  let left = 0;
+  let right = frames.length;
+  while (left < right) {
+    const middle = Math.floor((left + right) / 2);
+    if (direction < 0 ? frames[middle] < current : frames[middle] <= current) left = middle + 1;
+    else right = middle;
+  }
+  return frames[direction < 0 ? left - 1 : left];
+}
+
+function jump(target) {
+  if (!ready || target === undefined) return;
+  video.pause();
+  video.currentTime = (target - data.first + 0.15) / data.fps;
+  draw(target);
+}
+
+function drawRim([cx, cy, size, anchor]) {
+  const x = cx * canvas.width;
+  const y = cy * canvas.height;
+  const width = size * canvas.width;
+  const height = Math.max(14, width * 0.35);
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = "#12171c";
+  ctx.strokeRect(x - width / 2, y - height / 2, width, height);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = anchor ? "#4eff94" : "#63daff";
+  ctx.strokeRect(x - width / 2, y - height / 2, width, height);
+}
+
+function ring([, x, y], radius, color, filled = false) {
+  ctx.beginPath();
+  ctx.arc(x * canvas.width, y * canvas.height, radius, 0, 2 * Math.PI);
+  ctx.lineWidth = filled ? 2 : 6;
+  ctx.strokeStyle = "#12171c";
+  ctx.stroke();
+  if (filled) {
+    ctx.fillStyle = color;
+    ctx.fill();
+  } else {
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+}
+
+function draw(current) {
+  frame = current;
+  const rim = data.rims[frame];
+  const sample = data.samples[frame];
+  const selected = data.shots[shots.value];
+  const shot = selected && Math.abs(selected.frame - frame) <= 1.2 * data.fps
+    ? selected : data.shots.find(item => Math.abs(item.frame - frame) <= 1.2 * data.fps);
+  const labels = [videoTime(frame / data.fps)];
+  if (rimToggle.checked) labels.push(rim?.[3] ? "Rim anchor" : rim ? "Estimated rim" : "No rim data");
+  if (ballToggle.checked) {
+    if (!sample) labels.push("No ball sample on this frame");
+    if (sample?.main) labels.push("Main detections " + sample.main.length);
+    if (sample?.zoom) labels.push("Zoom detections " + sample.zoom.length);
+    if (shot) labels.push("Program outcome " + shot.result);
+  }
+  $("status").textContent = labels.join(" · ");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (rimToggle.checked && rim) drawRim(rim);
+  if (ballToggle.checked) {
+    for (const point of shot?.trace ?? []) {
+      const age = (frame - point[0]) / data.fps;
+      if (0 <= age && age <= 0.75) ring(point, age === 0 ? 7 : 4, "#ff963d", true);
+    }
+    for (const point of sample?.main ?? []) ring(point, 11, "#ffe065");
+    for (const point of sample?.zoom ?? []) ring(point, 15, "#dc98ff");
+  }
+  for (const [button, frames, direction] of navigation) {
+    button.disabled = !ready || adjacent(frames, frame, direction) === undefined;
+  }
+}
+
+for (const [button, frames, direction] of navigation) {
+  button.addEventListener("click", () => jump(adjacent(frames, frame, direction)));
+}
+shots.addEventListener("change", () => { jumpButton.disabled = !ready || shots.value === ""; });
+jumpButton.addEventListener("click", () => jump(data.shots[shots.value]?.frame));
+rimToggle.addEventListener("change", () => draw(frame));
+ballToggle.addEventListener("change", () => draw(frame));
+video.addEventListener("loadedmetadata", () => {
+  ready = true;
+  jumpButton.disabled = shots.value === "";
+  jump(startFrame);
+});
+const currentFrame = () => data.first + Math.floor(video.currentTime * data.fps + 0.001);
+video.addEventListener("seeked", () => draw(currentFrame()));
+video.addEventListener("error", () => { $("status").textContent = "Could not open the silent tracking footage."; });
+if (video.requestVideoFrameCallback) {
+  const onFrame = (_, metadata) => {
+    draw(data.first + Math.round(metadata.mediaTime * data.fps));
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+} else {
+  video.addEventListener("timeupdate", () => draw(currentFrame()));
+}
+</script>
+</html>

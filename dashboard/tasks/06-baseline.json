@@ -1,0 +1,9 @@
+{
+  "title": "Five-minute baseline",
+  "owner": "Orchestrator",
+  "status": "verified",
+  "detail": "Downloaded the source clip and ran YOLO11n on six calibrated spans.",
+  "updated_at": "2026-12-23T07:16:54.998775+00:00",
+  "result": "72.9 seconds analyzed. 18 of 1,094 sampled frames had a ball detection.",
+  "show_on_board": false
+}

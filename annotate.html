@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>篮圈标注与人工记球</title>
+<style>
+body{background:#121720;color:#edf1f8;font:16px system-ui;max-width:1000px;margin:2rem auto;padding:0 1rem}
+section{background:#1d2634;padding:1rem;border-radius:12px;margin:1rem 0}
+button,input{font:inherit;margin:.2rem}button{padding:.4rem .65rem}
+#player{position:relative;width:100%;line-height:0} video{width:100%;max-height:70vh;background:#090d12}
+#overlay{position:absolute;top:0;left:0;width:100%;pointer-events:none}
+#overlay.active{pointer-events:auto;cursor:crosshair}
+#status{min-height:1.5rem;color:#b4dcff} li{margin:.3rem 0}
+</style>
+<h1>篮圈标注与人工记球</h1>
+<label>选择本地 MP4 <input type="file" id="file" accept="video/*"></label>
+<div id="player"><video id="video" controls playsinline></video><canvas id="overlay"></canvas></div>
+<p><label>跳到视频秒数 <input id="seek" type="number" min="0" step=".01" size="7"></label><button id="jump">跳转</button>
+<button id="back">−0.1 秒</button><button id="forward">+0.1 秒</button></p>
+<div id="status" role="status"></div>
+<section>
+<h2>分析区间</h2>
+<p>每段用同一连续机位，切镜头前结束。暂停后点击篮圈的左右边缘。镜头平移或变焦时，在同一段补几个位置，系统会在锚点间插值。</p>
+<button id="start">设起点</button><button id="anchor">标篮圈</button><button id="end">结束并保存这段</button>
+<button id="undoAnchor">撤销最后一个锚点</button><button id="cancel">丢弃当前段</button>
+<button id="undoSpan">撤销上一个保存的区间</button><button id="spans">导出 spans.json</button>
+<ul id="rangeList"></ul>
+</section>
+<section>
+<h2>人工记球</h2>
+<p>在球下降经过篮圈高度的时刻记录。三不沾也记录，用球最接近篮圈的时刻。只记录实况，每球一次，跳过转播回放。</p>
+<button data-result="made">手记命中</button><button data-result="missed">手记未中</button>
+<button data-result="unknown">手记投篮，结果不清</button>
+<button id="undoEvent">撤销上一球</button><button id="truth">导出 truth.csv</button>
+<ul id="eventList"></ul>
+</section>
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video'), overlay = $('overlay');
+const spans = [], events = [];
+let active, clicks, source, anchorTime;
+const message = text => $('status').textContent = text;
+const now = () => Number(video.currentTime.toFixed(3));
+const ready = () => video.readyState >= 1 || (message('请先选择可播放的 MP4。'), false);
+const stopMarking = () => { clicks = null; overlay.classList.remove('active'); };
+function refresh() {
+  $('rangeList').replaceChildren(...[...spans, ...(active ? [active] : [])].map(span => {
+    const li = document.createElement('li');
+    li.textContent = span.start.toFixed(2) + '–' + (span.end?.toFixed(2) ?? '记录中') +
+      ' 秒，' + span.anchors.length + ' 个锚点';
+    return li;
+  }));
+  $('eventList').replaceChildren(...events.slice(-8).map(event => {
+    const li = document.createElement('li'); li.textContent = event.time + ' 秒 · ' + event.result; return li;
+  }));
+}
+$('file').onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if ((spans.length || events.length || active) && !confirm('换视频会清空当前标注。继续吗？')) return;
+  if (source) URL.revokeObjectURL(source);
+  source = URL.createObjectURL(file);
+  video.src = source; active = null; spans.length = events.length = 0;
+  stopMarking(); refresh(); message('视频已载入。');
+};
+function seek(seconds) {
+  if (!ready() || !Number.isFinite(seconds)) return;
+  stopMarking(); video.pause(); video.currentTime = Math.max(0, Math.min(video.duration, seconds));
+}
+$('jump').onclick = () => { if ($('seek').value !== '') seek(Number($('seek').value)); };
+$('back').onclick = () => seek(video.currentTime - .1);
+$('forward').onclick = () => seek(video.currentTime + .1);
+$('start').onclick = () => {
+  if (!ready()) return;
+  if (active) return message('请先保存或丢弃当前区间。');
+  if (spans.at(-1)?.end > now()) return message('新区间需要在前一区间之后。');
+  video.pause(); active = { start: now(), anchors: [] }; refresh(); message('已设起点。暂停画面后点击「标篮圈」。');
+};
+$('anchor').onclick = () => {
+  if (!active || now() < active.start) return message('请先设起点，再停在区间内。');
+  video.pause(); anchorTime = now(); clicks = []; overlay.classList.add('active');
+  overlay.style.height = video.clientHeight + 'px';
+  message('点篮圈左边缘，再点右边缘，避开底部播放器控制条。');
+};
+video.onplay = stopMarking;
+video.onseeking = stopMarking;
+overlay.onclick = e => {
+  if (!clicks || !active) return;
+  const box = video.getBoundingClientRect();
+  const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
+  const width = video.videoWidth * scale, height = video.videoHeight * scale;
+  const x = (e.clientX - box.left - (box.width - width) / 2) / width;
+  const y = (e.clientY - box.top - (box.height - height) / 2) / height;
+  if (x <= 0 || x >= 1 || y <= 0 || y >= 1) return message('请点在视频画面里。');
+  clicks.push({x, y});
+  if (clicks.length === 1) return message('已记录第一点，请点另一侧边缘。');
+  const [a, b] = clicks;
+  stopMarking();
+  if (Math.abs(a.x - b.x) < .002 || Math.abs(a.x - b.x) >= .5) return message('篮圈宽度不合理，请重标。');
+  const anchor = {time: anchorTime, x:(a.x+b.x)/2, y:(a.y+b.y)/2, width:Math.abs(a.x-b.x)};
+  active.anchors = active.anchors.filter(p => p.time !== anchorTime).concat(anchor).sort((left,right) => left.time-right.time);
+  refresh(); message('已记录 ' + anchorTime + ' 秒的篮圈。');
+};
+$('end').onclick = () => {
+  stopMarking();
+  if (!active?.anchors.length || now() <= active.start || active.anchors.at(-1).time > now())
+    return message('结束点须晚于起点和最后一个篮圈锚点，且至少要有一个锚点。');
+  spans.push({...active, end: now()}); active = null; refresh(); message('区间已保存。');
+};
+$('undoAnchor').onclick = () => { stopMarking(); active?.anchors.pop(); refresh(); };
+$('cancel').onclick = () => { stopMarking(); active = null; refresh(); };
+$('undoSpan').onclick = () => { spans.pop(); refresh(); };
+document.querySelectorAll('[data-result]').forEach(button => button.onclick = () => {
+  if (!ready()) return;
+  video.pause(); stopMarking(); events.push({time: now(), result: button.dataset.result}); refresh();
+});
+$('undoEvent').onclick = () => { events.pop(); refresh(); };
+function download(name, content, type) {
+  const url = URL.createObjectURL(new Blob([content],{type}));
+  const link = document.createElement('a'); link.href = url; link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+$('spans').onclick = () => {
+  if (active || spans.length === 0) return message('请先保存当前区间，至少需要一段。');
+  download('spans.json', JSON.stringify({spans}, null, 2), 'application/json');
+};
+$('truth').onclick = () => {
+  const sorted = [...events].sort((a,b) => a.time-b.time);
+  download('truth.csv', 'time,result\n' + sorted.map(row => row.time + ',' + row.result).join('\n') + '\n', 'text/csv');
+};
+</script>
+</html>

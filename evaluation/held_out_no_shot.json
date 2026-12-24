@@ -1,0 +1,7 @@
+{
+  "source": "manual_reference",
+  "video": "nba-first-5min.mp4",
+  "notes": "Independently reviewed held-out dribble/pass and whistle. No shot or rebound. Used only after configuration is frozen.",
+  "reviewed_windows": [[213.8, 216.25]],
+  "events": []
+}

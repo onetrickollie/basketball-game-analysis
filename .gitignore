@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.DS_Store
+*.mp4
+*.mp4.part
+*.mov
+*.pt
+*.pth
+*.safetensors
+/nba-first-5min-run/
+/nba-first-5min-round2-run/
+/nba-first-5min-rfdetr-run/
+/nba-first-5min-jerseys/

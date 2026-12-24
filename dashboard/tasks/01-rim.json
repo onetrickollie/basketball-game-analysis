@@ -1,0 +1,9 @@
+{
+  "title": "Rim detection",
+  "owner": "Rim detection agent",
+  "status": "verified",
+  "detail": "Verified automatic rim positions and added a program-generated review with independent rim and ball overlays.",
+  "updated_at": "2026-12-24T11:12:21.830698+00:00",
+  "result": "15 of 16 reviewed live rims matched. The 1 Hz report shows the actual ball samples and selected traces for both reviewed misses.",
+  "blocker": "Fixed-camera calibration reuse still needs a gym clip for validation."
+}

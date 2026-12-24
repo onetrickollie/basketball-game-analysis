@@ -1,0 +1,9 @@
+{
+  "title": "Player stats from video",
+  "owner": "Orchestrator",
+  "status": "blocked",
+  "detail": "Connect assist and rebound attribution to the broadcast pipeline.",
+  "blocker": "Needs player identities, completed passes, and live control events from video.",
+  "updated_at": "2026-12-23T07:19:24.081166+00:00",
+  "show_on_board": false
+}
