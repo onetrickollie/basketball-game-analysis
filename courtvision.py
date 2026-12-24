@@ -5,12 +5,14 @@ import csv
 import html
 import json
 import math
+import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.parse import quote
 
 from player_attribution import link_player_events
 from player_stats import player_stat_lines
@@ -117,6 +119,24 @@ def arc_contacts(track):
             yield arrival.time + delay, arrival, index, True
 
 
+def observed_net_transit(arrival, after, corridor):
+    """Keep observations linking the ball at the rim to a descent in the net."""
+    if abs(arrival.x) > 0.65 or not -0.60 <= arrival.y <= 0.25:
+        return []
+    transit = []
+    previous = arrival
+    for point in after:
+        # The ball can rattle above the ring. A departure from the rim area,
+        # or a gap near the rim, breaks the evidence for a through-net path.
+        if point.time - previous.time > 0.16 or abs(point.x) > 0.65 or point.y < -0.60:
+            return []
+        transit.append(point)
+        if point.time == corridor[-1].time:
+            return transit
+        previous = point
+    return []
+
+
 def classify_approach(track, nearby_tracks, span, crossings):
     """For a basketball detector, separate an incoming arc from a rebound."""
     contacts = list(arc_contacts(track))
@@ -125,6 +145,7 @@ def classify_approach(track, nearby_tracks, span, crossings):
     for when, arrival, index, projected in contacts:
         outside = []
         inside = []
+        interrupted_transit = False
         for nearby in nearby_tracks:
             after = [point for point in nearby if when < point.time <= when + 0.64]
             if len(after) < 2:
@@ -136,7 +157,11 @@ def classify_approach(track, nearby_tracks, span, crossings):
             corridor = [point for point in drop if abs(point.x) <= 0.30]
             if start.time - when <= 0.22 and len(corridor) >= 2 and len(corridor) == len(drop):
                 if corridor[-1].y - corridor[0].y >= 0.30:
-                    inside.append(corridor)
+                    transit = observed_net_transit(arrival, after, corridor)
+                    if transit:
+                        inside.append(transit)
+                    else:
+                        interrupted_transit = True
             # Both an escape beside the net and a bounce back out of the rim
             # count as outcome evidence when they are observed across frames.
             side = [point for point in drop if abs(point.x) > 0.30]
@@ -154,6 +179,8 @@ def classify_approach(track, nearby_tracks, span, crossings):
             result, reason, follow = "missed", "Observed shot arc and the ball moving away beside the rim.", outside[0]
         elif inside and not outside:
             result, reason, follow = "made", "Observed shot arc and a centered descent through the net.", inside[0]
+        elif interrupted_transit and not inside:
+            result, reason, follow = "unknown", "Observed shot arc reached the rim, but the descent track broke near the net.", []
         else:
             result, reason, follow = "unknown", "Observed shot arc reached the rim. The outcome was unclear.", []
         trace = sorted(set([point for point in track[:index + 1] if point.time >= when - 0.80] + follow),
@@ -533,7 +560,7 @@ def scan(video, spans, args):
 
 
 def write_report(video, output, events, diagnostics, player_stats=None, player_evidence=(),
-                 tracking_spans=None):
+                 tracking_spans=None, review_directory=None):
     clip_dir = output / "clips"
     clip_dir.mkdir()
     rows = []
@@ -560,7 +587,8 @@ def write_report(video, output, events, diagnostics, player_stats=None, player_e
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     if tracking_spans is not None:
         write_tracking_review(video, output, tracking_spans, diagnostics, saved_events, rim_at)
-    write_review(video, output, rows, diagnostics, player_stats, player_evidence)
+    write_review(video, output, rows, diagnostics, player_stats, player_evidence,
+                 review_directory=review_directory)
 
 
 def player_stats_html(teams, sampled=False):
@@ -624,7 +652,8 @@ def player_evidence_html(video, evidence):
 <tbody>{''.join(rows)}</tbody></table></div>"""
 
 
-def write_review(video, output, rows, diagnostics, player_stats=None, player_evidence=()):
+def write_review(video, output, rows, diagnostics, player_stats=None, player_evidence=(),
+                 *, review_directory=None):
     labels = {"made": "候选命中", "missed": "候选未中", "unknown": "需复核"}
     cards = []
     for row in rows:
@@ -640,6 +669,23 @@ def write_review(video, output, rows, diagnostics, player_stats=None, player_evi
                         for result, label in labels.items())
     tracking_link = (' · <a href="tracking-review.html">篮圈与球轨迹审核</a>'
                      if (output / "tracking-review.html").is_file() else "")
+    video_path = video.resolve()
+    try:
+        relative_video = os.path.relpath(video_path, (review_directory or output).resolve())
+        source = quote(Path(relative_video).as_posix())
+    except ValueError:
+        source = video_path.as_uri()
+    source_player = f"""<div class="source" lang="en">
+<h2>Source video</h2><video src="{source}" controls playsinline preload="none"></video>
+<p><a href="{source}">Open the source video</a></p></div>"""
+    findings_path = output / "review-findings.txt"
+    findings = ""
+    if findings_path.is_file():
+        items = "".join(f"<li>{html.escape(line.strip())}</li>"
+                        for line in findings_path.read_text(encoding="utf-8").splitlines()
+                        if line.strip())
+        if items:
+            findings = f'<aside class="findings" lang="en"><h2>Latest findings</h2><ul>{items}</ul></aside>'
     if rows:
         summary = "<p>时间是视频时间，指球下降经过篮圈高度的时刻。片段可直接播放。</p>"
         playback = f"""<p><label>筛选 <select id="filter"><option value="">全部</option>
@@ -652,23 +698,21 @@ def write_review(video, output, rows, diagnostics, player_stats=None, player_evi
         total_time = sum(span["end"] - span["start"] for span in diagnostics)
         total_frames = sum(span["frames"] for span in diagnostics)
         ball_frames = sum(span["ball_frames"] for span in diagnostics)
-        source = html.escape(video.resolve().as_uri(), quote=True)
         summary = f"""<aside class="empty" lang="en">
 <h2>0 automatically detected shot candidates</h2>
 <p>The detector analyzed {total_time:.1f} seconds across {len(diagnostics)} intervals.
 It accepted a ball detection in {ball_frames:,} of {total_frames:,} sampled frames.
 There are no candidate replay clips for this run.</p></aside>"""
-        playback = f"""<div class="source" lang="en">
-<h2>Original footage</h2><video src="{source}" controls playsinline preload="metadata"></video>
-<p><a href="{source}">Open the source video</a></p></div>"""
+        playback = ""
     content = f"""<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>投篮视频审核</title><style>
 body{{margin:2rem auto;padding:0 1rem;max-width:1050px;font:16px system-ui;background:#121720;color:#edf1f8}}
 section{{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:1rem;margin-top:1rem}}
 article,table{{background:#1d2634;border-radius:12px;padding:1rem}} td,th{{text-align:left;padding:.35rem .65rem}}
 video{{width:100%;background:#080a0e}} h2{{font-size:1rem}} a{{color:#a8d6ff}} select{{font:inherit}}
-aside.empty{{background:#1d2634;border-left:3px solid #a8d6ff;padding:.75rem 1rem;border-radius:6px}}
-aside.empty h2{{font-size:1.25rem;margin:0}} aside.empty p{{margin:.45rem 0 0}}
+aside.empty,aside.findings{{background:#1d2634;border-left:3px solid #a8d6ff;padding:.75rem 1rem;border-radius:6px}}
+aside.empty h2,aside.findings h2{{font-size:1.25rem;margin:0}} aside.empty p{{margin:.45rem 0 0}}
+aside.findings li{{margin:.4rem 0}}
 .source{{max-width:780px;margin-top:1.5rem}}
 .box-score{{display:block;margin:1.5rem 0}}
 .box-score h2{{font-size:1.25rem;margin:0}}
@@ -683,6 +727,8 @@ aside.empty h2{{font-size:1.25rem;margin:0}} aside.empty p{{margin:.45rem 0 0}}
 </style><h1>投篮视频审核</h1><p>{html.escape(video.name)} · {counts}</p>
 {summary}<p><a href="events.csv">事件 CSV</a> ·
 <a href="diagnostics.json">球轨迹和检测诊断</a>{tracking_link}</p>
+{findings}
+{source_player}
 {player_stats_html(player_stats, sampled=bool(player_evidence))}
 {player_evidence_html(video, player_evidence)}
 <div class="event-evidence" lang="en">
@@ -770,7 +816,8 @@ def main():
             staged = Path(temp) / "report"
             staged.mkdir()
             write_report(args.video.resolve(), staged, events, diagnostics, stats, evidence,
-                         tracking_spans=spans if args.tracking_review else None)
+                         tracking_spans=spans if args.tracking_review else None,
+                         review_directory=args.out)
             staged.rename(args.out)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, ImportError, subprocess.SubprocessError) as exc:
         sys.exit(f"分析失败：{exc}")
