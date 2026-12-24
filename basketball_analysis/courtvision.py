@@ -139,6 +139,47 @@ def observed_net_transit(arrival, after, corridor):
     return []
 
 
+def split_net_transit(track, index, projected_time, nearby_tracks):
+    """Recover a projected approach only when one fragment shows the rim crossing."""
+    previous, arrival = track[index - 1:index + 1]
+    matches = []
+    for fragment in nearby_tracks:
+        if fragment is track or len(fragment) < 3:
+            continue
+        start = fragment[0]
+        if abs(start.time - projected_time) > 0.12 or math.hypot(start.x, start.y) > 0.68:
+            continue
+        for i, (above, below) in enumerate(zip(fragment, fragment[1:])):
+            gap = above.time - arrival.time
+            if not 0 < gap <= 0.16 or not -0.60 <= above.y < 0 < below.y <= 0.35:
+                continue
+            if max(abs(above.x), abs(below.x)) > 0.30 or below.time - above.time > 0.10:
+                continue
+            # Use the same motion tolerance as the frame-to-frame ball association.
+            scale = min(gap / (arrival.time - previous.time), 2.5)
+            x = arrival.x + scale * (arrival.x - previous.x)
+            y = arrival.y + scale * (arrival.y - previous.y)
+            if (math.hypot(above.x - x, above.y - y) > 0.75 + 5 * gap
+                    or math.hypot(above.x - arrival.x, above.y - arrival.y) > 0.55 + 18 * gap):
+                continue
+            when = above.time - above.y / (below.y - above.y) * (below.time - above.time)
+            if abs(when - projected_time) > 0.10:
+                continue
+            # Verify a centered descent before considering any later lateral exit.
+            descent = [above, below]
+            for point in fragment[i + 2:]:
+                last = descent[-1]
+                if point.time - last.time > 0.10 or abs(point.x) > 0.30 or point.y < last.y:
+                    break
+                descent.append(point)
+                if point.y >= 0.35:
+                    matches.append((when, descent))
+                    break
+            if descent[-1].y >= 0.35 and len(descent) > 2:
+                break
+    return matches[0] if len(matches) == 1 else None
+
+
 def classify_approach(track, nearby_tracks, span, crossings):
     """For a basketball detector, separate an incoming arc from a rebound."""
     contacts = list(arc_contacts(track))
@@ -176,8 +217,12 @@ def classify_approach(track, nearby_tracks, span, crossings):
                         outside.append(after)
                         break
         if projected and not (inside or outside):
-            continue
-        if outside and not inside:
+            split = split_net_transit(track, index, when, nearby_tracks)
+            if split is None:
+                continue
+            when, follow = split
+            result, reason = "made", "Observed a centered rim crossing and descent in a linked near-rim ball track."
+        elif outside and not inside:
             result, reason, follow = "missed", "Observed shot arc and the ball moving away beside the rim.", outside[0]
         elif inside and not outside:
             result, reason, follow = "made", "Observed shot arc and a centered descent through the net.", inside[0]

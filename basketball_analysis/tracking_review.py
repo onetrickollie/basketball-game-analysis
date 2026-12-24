@@ -74,14 +74,18 @@ def review_data(video, spans, diagnostics, events, rim_at):
             raise ValueError("Saved shot refers to an invalid analysis span.")
         shots.append({"frame": round(event["time"] * fps), "time": event["time"],
                       "result": event["result"], "trace": project(event["trace"], spans[number - 1]["anchors"])})
-    return {"first": first, "stop": stop, "fps": fps, "width": width, "height": height,
+    return {"video": video.name, "first": first, "stop": stop, "fps": fps, "width": width, "height": height,
             "rims": rims, "samples": samples, "shots": shots}
+
+
+def render_tracking_review(data):
+    embedded = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
+    return TEMPLATE.read_text(encoding="utf-8").replace("__TRACKING_REVIEW_DATA__", embedded)
 
 
 def write_tracking_review(video, output, spans, diagnostics, events, rim_at):
     data = review_data(video, spans, diagnostics, events, rim_at)
-    embedded = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
-    page = TEMPLATE.read_text(encoding="utf-8").replace("__TRACKING_REVIEW_DATA__", embedded)
+    page = render_tracking_review(data)
     # Rebuild preview timestamps from the same frame-index clock used by inference.
     # The original stream may have an audio-led offset or uneven frame time stamps.
     vf = (f"trim=start_frame={data['first']}:end_frame={data['stop']},"

@@ -29,6 +29,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events
   <button type="button" id="jump" disabled>Jump to shot</button>
   <label><input type="checkbox" id="rim-overlay" checked> Show rim overlay</label>
   <label><input type="checkbox" id="ball-overlay" checked> Show ball overlay</label>
+  <label id="player-control" hidden><input type="checkbox" id="player-overlay" checked> Show player evidence</label>
 </div>
 <div class="stage">
   <video id="video" controls playsinline muted preload="metadata" src="tracking-review-footage.mp4"></video>
@@ -37,7 +38,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events
 <p id="status" aria-live="off">Loading video</p>
 <p>Green is a supplied rim anchor. Blue is the rim estimated between anchors.<br>
 Yellow rings mark main-pass ball detections on this frame. Purple rings mark zoomed-pass detections.
-Orange dots mark recent saved detections used in the selected shot decision.</p>
+Orange dots mark recent saved detections used in the selected shot decision.
+<span id="player-legend" hidden>Mint rectangles mark observed player boxes for the linked event.</span></p>
 <script type="application/json" id="review-data">__TRACKING_REVIEW_DATA__</script>
 <script>
 const $ = id => document.getElementById(id);
@@ -49,11 +51,24 @@ const anchorFrames = Object.keys(data.rims).map(Number).filter(frame => data.rim
 const sampleFrames = Object.keys(data.samples).map(Number);
 const rimToggle = $("rim-overlay");
 const ballToggle = $("ball-overlay");
+const playerToggle = $("player-overlay");
 const shots = $("shots");
 const jumpButton = $("jump");
-const startFrame = Number(Object.keys(data.rims)[0] ?? data.first);
+const params = new URLSearchParams(location.search);
+const eventIndex = params.get("event");
+const linkedEvent = /^\d+$/.test(eventIndex) ? data.player_evidence?.[eventIndex] : null;
+const linkedTime = Number(params.get("at"));
+const linkedFrame = Math.round(linkedTime * data.fps);
+const startFrame = params.has("at") && Number.isFinite(linkedTime)
+  && data.first <= linkedFrame && linkedFrame < data.stop
+  ? linkedFrame : Number(Object.keys(data.rims)[0] ?? data.first);
 let frame = startFrame;
 let ready = false;
+
+if (linkedEvent) {
+  $("player-control").hidden = false;
+  $("player-legend").hidden = false;
+}
 
 canvas.width = data.width;
 canvas.height = data.height;
@@ -122,10 +137,22 @@ function ring([, x, y], radius, color, filled = false) {
   }
 }
 
+function drawPlayer([x1, y1, x2, y2]) {
+  const box = [x1 * canvas.width, y1 * canvas.height,
+    (x2 - x1) * canvas.width, (y2 - y1) * canvas.height];
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = "#12171c";
+  ctx.strokeRect(...box);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#91f2d4";
+  ctx.strokeRect(...box);
+}
+
 function draw(current) {
   frame = current;
   const rim = data.rims[frame];
   const sample = data.samples[frame];
+  const playerBox = linkedEvent?.boxes?.[frame];
   const selected = data.shots[shots.value];
   const shot = selected && Math.abs(selected.frame - frame) <= 1.2 * data.fps
     ? selected : data.shots.find(item => Math.abs(item.frame - frame) <= 1.2 * data.fps);
@@ -137,6 +164,7 @@ function draw(current) {
     if (sample?.zoom) labels.push("Zoom detections " + sample.zoom.length);
     if (shot) labels.push("Program outcome " + shot.result);
   }
+  if (playerToggle.checked && linkedEvent) labels.push(playerBox ? "Player evidence" : "No player box on this frame");
   $("status").textContent = labels.join(" · ");
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (rimToggle.checked && rim) drawRim(rim);
@@ -148,6 +176,7 @@ function draw(current) {
     for (const point of sample?.main ?? []) ring(point, 11, "#ffe065");
     for (const point of sample?.zoom ?? []) ring(point, 15, "#dc98ff");
   }
+  if (playerToggle.checked && playerBox) drawPlayer(playerBox);
   for (const [button, frames, direction] of navigation) {
     button.disabled = !ready || adjacent(frames, frame, direction) === undefined;
   }
@@ -160,6 +189,7 @@ shots.addEventListener("change", () => { jumpButton.disabled = !ready || shots.v
 jumpButton.addEventListener("click", () => jump(data.shots[shots.value]?.frame));
 rimToggle.addEventListener("change", () => draw(frame));
 ballToggle.addEventListener("change", () => draw(frame));
+playerToggle.addEventListener("change", () => draw(frame));
 video.addEventListener("loadedmetadata", () => {
   ready = true;
   jumpButton.disabled = shots.value === "";

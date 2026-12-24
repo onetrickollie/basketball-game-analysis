@@ -67,3 +67,51 @@ class RimOutcomeTests(unittest.TestCase):
             (0.100, 0.59, 0.57),
             (0.134, 0.65, 0.83),
         ], "missed")
+
+
+class SplitRimTrackTests(unittest.TestCase):
+    def setUp(self):
+        self.approach = [
+            Point(10 + time, x, y, confidence)
+            for time, x, y, confidence in [
+                (-0.72, -8.15, -1.18, 0.85),
+                (-0.56, -7.30, -1.65, 0.25),
+                (-0.40, -5.64, -2.21, 0.86),
+                (-0.33, -4.87, -2.33, 0.83),
+                (-0.24, -4.04, -2.32, 0.86),
+                (0, -1.97, -1.63, 0.84),
+                (0.036, -1.50, -1.31, 0.69),
+                (0.073, -1.21, -1.11, 0.84),
+                (0.109, -0.94, -0.91, 0.85),
+                (0.145, -0.79, -0.62, 0.23),
+                (0.164, -0.81, -0.50, 0.15),
+            ]
+        ]
+        self.descent = [
+            Point(10 + time, x, y, 0.70)
+            for time, x, y in [
+                (0.145, 0.18, 0.04),
+                (0.164, 0.24, 0),
+                (0.200, -0.09, -0.22),
+                (0.236, 0, 0.22),
+                (0.273, -0.27, 0.40),
+                (0.309, -0.43, 0.59),
+                (0.345, -0.59, 0.68),
+            ]
+        ]
+
+    def test_split_track_recovers_observed_crossing_and_keeps_both_fragments(self):
+        event, = classify_approach(self.approach, [self.approach, self.descent], span=1, crossings=None)
+        self.assertEqual((event.result, event.time), ("made", 10.218))
+        self.assertIn(self.approach[4], event.trace)
+        self.assertIn(self.descent[4], event.trace)
+
+    def test_lateral_exit_before_centered_descent_does_not_count_as_a_make(self):
+        self.descent[4] = Point(10.273, -0.40, 0.40, 0.70)
+        events = classify_approach(self.approach, [self.approach, self.descent], span=1, crossings=None)
+        self.assertNotIn("made", [event.result for event in events])
+
+    def test_two_compatible_descent_fragments_do_not_resolve_the_outcome(self):
+        other = [Point(p.time, p.x + 0.01, p.y, p.confidence) for p in self.descent]
+        events = classify_approach(self.approach, [self.approach, self.descent, other], span=1, crossings=None)
+        self.assertNotIn("made", [event.result for event in events])

@@ -1,9 +1,8 @@
 {
   "title": "Shot tracking",
-  "owner": "Shot tracking agent",
-  "status": "review",
-  "detail": "Completed the new Duke\u2013Texas Tech run and compared the shot report with independent video review.",
-  "updated_at": "2026-12-24T12:49:20.196924+00:00",
-  "result": "Seven live attempts detected. Both three-point makes detected and classified correctly. The free throw was unresolved.",
-  "blocker": "The Texas Tech two at source 07:04.25 was visible but the approach and descent were split into separate tracks."
+  "owner": "Ball tracking agent",
+  "status": "verified",
+  "detail": "Tested ByteTrack-style association, hoop zones, multi-frame tracking, and a CPU pose gate on the same Duke\u2013Texas Tech clip.",
+  "updated_at": "2026-12-24T14:10:54.261815+00:00",
+  "result": "The current join found all 4 reviewed baskets and called 3 made with zero false makes. It remains the strongest scorer on this clip."
 }

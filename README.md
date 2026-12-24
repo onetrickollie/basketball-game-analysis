@@ -87,6 +87,80 @@ Inspect both video-wide and analyzed-interval metrics. Camera cuts, ball occlusi
 
 The review page can group points, rebounds, and assists by jersey color and number when supplied with player events through `--player-events`. The separate shooter, rebound, jersey-reading, and three-point modules are experimental and may leave an event or player unresolved. Assist totals depend on the supplied events.
 
+### Review automatic player assignments
+
+After the basketball-specific run with tracking overlays, build the possession timeline from its diagnostics and matching calibration. Supply a local YOLO pose checkpoint. On macOS, the Vision jersey reader uses the Swift compiler from the Xcode Command Line Tools. The independent reference is used for evaluation.
+
+```bash
+python -m basketball_analysis.possession_timeline assets/videos/game.mp4 \
+  runs/auto-run/diagnostics.json runs/rim-input/auto-spans.json \
+  --pose-weights assets/models/yolo11n-pose.pt --ball-weights assets/models/clutchmetrics-v2 \
+  --out runs/auto-run/timeline.json
+python -m basketball_analysis.actor_jersey assets/videos/game.mp4 runs/auto-run/timeline.json \
+  --backend vision --out runs/auto-run/player-events.json
+python -m basketball_analysis.evaluate_auto_events evaluation/reference.json \
+  --predictions runs/auto-run/player-events.json > runs/auto-run/player-evaluation.json
+python -m basketball_analysis.player_review --video assets/videos/game.mp4 \
+  --review-dir runs/auto-run --predictions runs/auto-run/player-events.json \
+  --evaluation runs/auto-run/player-evaluation.json
+```
+
+Open `runs/auto-run/review.html` to compare the program’s jersey assignments with the reference. A **Player frame** link shows the program’s actor box when available, alongside the rim and ball overlays. The **Possession timeline** shows ball control and shot flight.
+
+For the local Duke–Texas Tech benchmark, use `assets/videos/DukeTTU-0315-1000.mp4` with `auto-spans-4hz.json` in `runs/duke-ttu-tip-to-10min/`. That run’s evaluation reference is `possession-verification/reference.json` and its generated review is `possession-run/review.html` in the same directory.
+
+### Reproduce the Duke–Texas Tech jersey comparison
+
+The published benchmark used the fresh `timeline-final.json` and two local jersey readers. Both readers use frames around first contact for rebound and control events. PARSeq uses the local `hockey.ckpt` and its reader files. If Python dependencies were restored into a separate directory, set `PYTHONPATH` to that directory for the PARSeq command.
+
+```bash
+duke=runs/duke-ttu-tip-to-10min
+run="$duke/possession-run"
+video=assets/videos/DukeTTU-0315-1000.mp4
+reader=runs/archive/five-minute-benchmarks/experiments
+
+python -m basketball_analysis.actor_jersey "$video" "$run/timeline-final.json" \
+  --backend parseq --checkpoint hockey --device cpu --contact-local --reader-path "$reader" \
+  --out "$run/player-events-parseq-final.json"
+python -m basketball_analysis.actor_jersey "$video" "$run/timeline-final.json" \
+  --backend vision --contact-local --out "$run/player-events-vision-final.json"
+python -m basketball_analysis.jersey_consensus "$run/timeline-final.json" \
+  "$run/player-events-parseq-final.json" "$run/player-events-vision-final.json" \
+  --out "$run/player-events.json"
+python -m basketball_analysis.evaluate_auto_events "$duke/possession-verification/reference.json" \
+  --predictions "$run/player-events.json" > "$run/player-evaluation.json"
+python -m basketball_analysis.player_review --video "$video" --review-dir "$run" \
+  --predictions "$run/player-events.json" --evaluation "$run/player-evaluation.json"
+```
+
+Save each experimental prediction and evaluation under `$duke/jersey-rerun`. The detector comparison uses the local basketball RF-DETR weights and the soccer PARSeq checkpoint. The ownership comparison checks each recognized number against the tracked player's torso and nearby players.
+
+```bash
+rerun="$duke/jersey-rerun"
+python -m basketball_analysis.actor_jersey "$video" "$run/timeline-final.json" \
+  --backend parseq --detector assets/models/clutch-rfdetr-nano.pth \
+  --checkpoint soccer --device mps --contact-local --reader-path "$reader" \
+  --out "$rerun/detector-events.json"
+python -m basketball_analysis.jersey_ownership "$video" "$run/timeline-final.json" \
+  --out "$rerun/ownership-events.json" --evidence "$rerun/ownership-evidence.json"
+```
+
+Use the same clip, shot and rebound times, and independent reference for every run. With the paths above, publish a candidate alongside the retained baseline:
+
+```bash
+rerun="$duke/jersey-rerun"
+python -m basketball_analysis.evaluate_auto_events "$duke/possession-verification/reference.json" \
+  --predictions "$rerun/candidate-events.json" > "$rerun/candidate-evaluation.json"
+python -m basketball_analysis.player_review --video "$video" --review-dir "$run" \
+  --predictions "$rerun/candidate-events.json" --evaluation "$rerun/candidate-evaluation.json" \
+  --selected-label 'Candidate' \
+  --compare 'Previous run' "$run/player-events.json" "$run/player-evaluation.json"
+```
+
+Repeat `--compare LABEL PREDICTIONS EVALUATION` for each additional scored experiment. The review uses the selected run for player overlays and shows each run's scores and rebound identities side by side.
+
+To combine accepted reads from two automatic runs on the frozen timeline, generate the candidate first with `python -m basketball_analysis.merge_jersey_runs "$run/timeline-final.json" "$run/player-events.json" "$rerun/ownership-events.json" --out "$rerun/candidate-events.json"`. The merge keeps agreements and single accepted reads, and leaves conflicting numbers unresolved.
+
 ## Agent work board
 
 Run `python -m dashboard.server` and open the [local work board](http://127.0.0.1:8873/) to see agent progress and blockers. See [dashboard setup](dashboard/README.md).

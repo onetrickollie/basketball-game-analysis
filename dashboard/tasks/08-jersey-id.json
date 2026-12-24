@@ -2,8 +2,8 @@
   "title": "Jersey identification",
   "owner": "Jersey identification agent",
   "status": "review",
-  "detail": "Added paired torso and number-box OCR on automated release and control tracks.",
-  "result": "White #4 resolved from 32 distinct source frames. The other three event identities remain unresolved.",
-  "updated_at": "2026-12-24T09:58:00.946831+00:00",
-  "blocker": "Foreshortened, occluded, or small jersey digits still give conflicting readings."
+  "detail": "Compared the basketball number detector with soccer-trained PARSeq and a separate player-ownership filter on the same Duke–Texas Tech events.",
+  "updated_at": "2026-12-24T15:22:19.751789+00:00",
+  "blocker": "Both experiments left Duke #30’s reviewed rebound jersey unresolved.",
+  "result": "The selected merge identified 4 of 9 shooters correctly with zero wrong assignments. The detector alone got 3 correct and one wrong."
 }

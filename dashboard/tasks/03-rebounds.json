@@ -1,9 +1,9 @@
 {
-  "title": "Rebounds",
-  "owner": "Automatic possession agent",
+  "title": "Possession and rebounds",
+  "owner": "Possession timeline agent",
   "status": "review",
-  "detail": "Automatically joined both detected misses, White shooter tracks, and Blue possession changes.",
-  "updated_at": "2026-12-24T09:58:00.946002+00:00",
-  "result": "Two defensive rebounds inferred by the program. Both rebounder jersey numbers remain unknown.",
-  "blocker": "Number OCR saw conflicting reads on both rebound tracks."
+  "detail": "Built shot-by-shot possession phases from player poses and observed ball control.",
+  "updated_at": "2026-12-24T14:55:02.012033+00:00",
+  "result": "The program detected one of two reviewed defensive rebounds, plus Blue control after the other shot.",
+  "blocker": "The first miss remains unresolved. The jersey on the detected rebound remains unresolved."
 }

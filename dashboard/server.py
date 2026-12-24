@@ -14,6 +14,7 @@ REVIEW_LINKS = {
     "/rim-demo": f"/{RIM_DEMO}/rim-review.html",
     "/annotate": "/basketball_analysis/web/annotate.html",
 }
+POSSESSION_REVIEW = f"/{LATEST_RUN}/possession-run/review.html"
 MEDIA_DIRS = tuple(PROJECT / folder for folder in (LATEST_RUN, RIM_DEMO, "assets/videos"))
 MEDIA_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -38,6 +39,18 @@ def read_state():
     return {"tasks": tasks}
 
 
+def review_target(path):
+    if path == "/review":
+        try:
+            page = (PROJECT / POSSESSION_REVIEW.lstrip("/")).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            pass
+        else:
+            if '<div class="event-evidence" id="automatic-player-review">' in page:
+                return POSSESSION_REVIEW
+    return REVIEW_LINKS[path]
+
+
 class DashboardHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.respond()
@@ -55,8 +68,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 file, mime = ASSETS[path]
                 payload = (DASHBOARD / file).read_bytes()
             elif path in REVIEW_LINKS:
+                target = review_target(path)
                 self.send_response(302)
-                self.send_header("Location", REVIEW_LINKS[path])
+                self.send_header("Location", target)
                 self.send_header("Content-Length", "0")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()

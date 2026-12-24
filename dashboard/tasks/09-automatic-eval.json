@@ -1,8 +1,8 @@
 {
   "title": "Automatic event evaluation",
-  "owner": "Independent evaluation agent",
+  "owner": "Orchestrator verification",
   "status": "verified",
-  "detail": "Checked combined machine events against the existing hand count.",
-  "updated_at": "2026-12-24T09:59:49.050050+00:00",
-  "result": "All four events matched in time, type, result, and team. Automatic jersey matched one of four and range matched one of two, with other attributes unresolved."
+  "detail": "Verified the four jersey results on the same frozen Duke–Texas Tech timeline and published their side-by-side comparison.",
+  "updated_at": "2026-12-24T15:22:19.752503+00:00",
+  "result": "The selected run improved from 2 to 4 correct shooter jerseys without introducing a wrong shooter jersey. Both rebound jersey checks remain unresolved or missed."
 }
