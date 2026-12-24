@@ -194,7 +194,7 @@ def timeline_html(events, phases, tracking, video_url):
         if kind == "post_shot_control" and event.get("kind") != "rebound":
             label = "Control only"
         items.append(
-            f'<tr><td>{link}</td><td>{escape(str(phase.get("possession_id", "—")))}</td>'
+            f'<tr><td class="time-cell">{link}</td><td>{escape(str(phase.get("possession_id", "—")))}</td>'
             f'<td>{label}</td><td>{escape(who)}</td></tr>'
         )
     if not items:
@@ -202,9 +202,10 @@ def timeline_html(events, phases, tracking, video_url):
     return f"""<details>
 <summary>Possession timeline</summary>
 <p>Observed control and shot flight. A control-only row is left out of the rebound count.</p>
+<div class="table-scroll" tabindex="0" aria-label="Possession timeline table">
 <table><thead><tr><th scope="col">Video time</th><th scope="col">Possession</th>
 <th scope="col">Phase</th><th scope="col">Program jersey</th></tr></thead>
-<tbody>{''.join(items)}</tbody></table></details>"""
+<tbody>{''.join(items)}</tbody></table></div></details>"""
 
 
 def frozen_event(row):
@@ -232,14 +233,18 @@ def benchmark_html(methods, events, evidence, tracking, video_url, tolerance):
             grouped[benchmark_row_key(row)].append(row)
         detail_rows.append(grouped)
         totals = Counter((row["reference"]["kind"], player_status(row)) for row in reviewed)
-        for kind, caption in (("shot", "Shots"), ("rebound", "Rebounds")):
-            cells = "".join(f'<td>{totals[kind, status]}</td>' for status in
+        groups = [(kind, caption) for kind, caption in (("shot", "Shots"), ("rebound", "Rebounds"))
+                  if any(row["reference"]["kind"] == kind for row in reviewed)]
+        score_rows = []
+        for index, (kind, caption) in enumerate(groups):
+            cells = "".join(f'<td class="count-cell">{totals[kind, status]}</td>' for status in
                             ("Right player", "Wrong player", "Player unresolved", "Event missed", "Player unscored"))
-            if any(row["reference"]["kind"] == kind for row in reviewed):
-                scores.append(
-                    f'<tr><th scope="row">{label}<br><small>'
+            heading = (f'<th scope="rowgroup" rowspan="{len(groups)}">{label}<small>'
                     f'<a href="{method["predictions_url"]}">Export</a> · '
-                    f'<a href="{method["evaluation_url"]}">Scores</a></small></th><td>{caption}</td>{cells}</tr>')
+                    f'<a href="{method["evaluation_url"]}">Scores</a></small></th>') if index == 0 else ""
+            score_rows.append(f'<tr>{heading}<th scope="row">{caption}</th>{cells}</tr>')
+        if score_rows:
+            scores.append(f'<tbody>{"".join(score_rows)}</tbody>')
 
     details = defaultdict(list)
     for selected, index in methods[-1]["rows"]:
@@ -270,25 +275,28 @@ def benchmark_html(methods, events, evidence, tracking, video_url, tolerance):
                 if matching_control:
                     value = name(matching_control)
                     status = "Control only · event missed"
-            values.append(f'<td>{escape(value)}<br><small>{status}</small></td>')
+            values.append(f'<td>{escape(value)}<small>{status}</small></td>')
         details[reference["kind"]].append(
-            f'<tr><td>{link}{f"<br>{player_link}" if player_link else ""}</td>'
+            f'<tr><td class="time-cell">{link}{f"<small>{player_link}</small>" if player_link else ""}</td>'
             f'<td>{escape(name(reference))}</td>{"".join(values)}</tr>')
 
     event_tables = []
     for kind, caption in (("rebound", "Reviewed rebounds"), ("shot", "Reviewed shots")):
         if not details[kind]:
             continue
-        table = (f'<table><caption>{caption} · clip time</caption><thead><tr><th scope="col">Evidence</th>'
+        table = (f'<div class="table-scroll" tabindex="0" aria-label="{caption} comparison table">'
+                 f'<table class="method-detail"><caption>{caption} · clip time</caption><thead><tr><th scope="col">Evidence</th>'
                  f'<th scope="col">Reviewed player</th>{"".join(method_headers)}</tr></thead>'
-                 f'<tbody>{"".join(details[kind])}</tbody></table>')
+                 f'<tbody>{"".join(details[kind])}</tbody></table></div>')
         event_tables.append(table if kind == "rebound" else f'<details><summary>{caption}</summary>{table}</details>')
     return f"""<section id="jersey-rerun-comparison">
 <h3>Jersey recognition comparison</h3>
 <p>Each run uses the same shot and rebound events and independent labels. Right player requires both team and number.</p>
+<div class="table-scroll" tabindex="0" aria-label="Identity scores by run table">
 <table><caption>Identity scores by run</caption><thead><tr><th scope="col">Run</th><th scope="col">Events</th>
-<th scope="col">Right</th><th scope="col">Wrong</th><th scope="col">Unresolved</th>
-<th scope="col">Missed</th><th scope="col">Unscored</th></tr></thead><tbody>{''.join(scores)}</tbody></table>
+<th scope="col" class="count-cell">Right</th><th scope="col" class="count-cell">Wrong</th>
+<th scope="col" class="count-cell">Unresolved</th><th scope="col" class="count-cell">Missed</th>
+<th scope="col" class="count-cell">Unscored</th></tr></thead>{''.join(scores)}</table></div>
 {''.join(event_tables)}
 </section>"""
 
@@ -312,12 +320,13 @@ def review_html(rows, evidence, comparison, tracking, video_url, predictions_url
         player_link = playback_link(actor["frame"] / tracking["fps"], "Player frame",
                                     index, tracking, video_url) if actor else ""
         items.append(
-            f'<tr><td>{link}</td><td>{kind.capitalize()}</td>'
-            f'<td>{escape(name(prediction)) if prediction else "No event"}</td>'
-            f'<td>{escape(outcome(prediction)) if prediction else "—"}</td>'
+            f'<tr><td class="time-cell">{link}{f"<small>{player_link}</small>" if player_link else ""}</td>'
+            f'<td>{kind.capitalize()}</td>'
+            f'<td>{escape(name(prediction)) if prediction else "No event"}'
+            f'{f"<small>{escape(outcome(prediction))}</small>" if prediction else ""}</td>'
             f'<td>{escape(name(reference)) if reference else "—"}'
-            f'{f"<br><small>{escape(outcome(reference))}</small>" if reference else ""}</td>'
-            f'<td>{status}</td><td>{player_link or "—"}</td></tr>'
+            f'{f"<small>{escape(outcome(reference))}</small>" if reference else ""}</td>'
+            f'<td>{status}</td></tr>'
         )
     summary = "".join(
         f'<li><strong>{kind.capitalize()}s</strong> · '
@@ -337,11 +346,11 @@ def review_html(rows, evidence, comparison, tracking, video_url, predictions_url
 {benchmark}
 <p><a href="{predictions_url}">Automatic event export</a> ·
 <a href="{evaluation_url}">Evaluation JSON</a></p>
+<div class="table-scroll" tabindex="0" aria-label="Automatic player attribution results table">
 <table><caption>Shots and rebounds · time from the start of the clip</caption>
-<thead><tr><th scope="col">Video time</th><th scope="col">Event</th><th scope="col">Program jersey</th>
-<th scope="col">Program result</th><th scope="col">Reviewed jersey and result</th>
-<th scope="col">Player check</th><th scope="col">Evidence</th></tr></thead>
-<tbody>{''.join(items) or '<tr><td colspan="7">No shot or rebound events.</td></tr>'}</tbody></table>
+<thead><tr><th scope="col">Time and evidence</th><th scope="col">Event</th><th scope="col">Program</th>
+<th scope="col">Reviewed</th><th scope="col">Player check</th></tr></thead>
+<tbody>{''.join(items) or '<tr><td colspan="5">No shot or rebound events.</td></tr>'}</tbody></table></div>
 {timeline}
 </div>
 {END}"""

@@ -695,8 +695,9 @@ def player_evidence_html(video, evidence):
     return f"""<div class="event-evidence" lang="en">
 <h2>Linked player events</h2>
 <p>Sampled events and actor locations were annotated from the video. Verified jerseys contribute to the player totals above. Automatic jersey reads measure number recognition only.</p>
+<div class="table-scroll" tabindex="0" aria-label="Linked player events table">
 <table><thead><tr><th>Video time</th><th>Event</th><th>Jersey</th>{model_header}<th>Evidence</th></tr></thead>
-<tbody>{''.join(rows)}</tbody></table></div>"""
+<tbody>{''.join(rows)}</tbody></table></div></div>"""
 
 
 def write_review(video, output, rows, diagnostics, player_stats=None, player_evidence=(),
@@ -737,7 +738,7 @@ def write_review(video, output, rows, diagnostics, player_stats=None, player_evi
         summary = "<p>Timestamps show the estimated rim-height crossing, measured from the start of the video.</p>"
         playback = f"""<p><label>Filter <select id="filter"><option value="">All outcomes</option>
 <option value="made">Made</option><option value="missed">Missed</option><option value="unknown">Needs review</option>
-</select></label></p><section>{''.join(cards)}</section>
+</select></label></p><section class="shot-clips">{''.join(cards)}</section>
 <script>document.querySelector('#filter').onchange = e => document.querySelectorAll('article').forEach(
  card => {{card.hidden = !!e.target.value && card.dataset.result !== e.target.value; if (card.hidden) card.querySelector('video').pause();}});
 </script>"""
@@ -753,9 +754,23 @@ There are no candidate replay clips for this run.</p></aside>"""
         playback = ""
     content = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shot review</title><style>
-body{{margin:2rem auto;padding:0 1rem;max-width:1050px;font:16px system-ui;background:#121720;color:#edf1f8}}
-section{{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:1rem;margin-top:1rem}}
-article,table{{background:#1d2634;border-radius:12px;padding:1rem}} td,th{{text-align:left;padding:.35rem .65rem}}
+body{{margin:2rem auto;padding:0 1rem;max-width:1050px;font:16px/1.45 system-ui;background:#121720;color:#edf1f8}}
+.shot-clips{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:1rem;margin-top:1rem}}
+article{{background:#1d2634;border-radius:12px;padding:1rem;min-width:0}}
+table{{width:100%;border-collapse:collapse;background:#1d2634;font-variant-numeric:tabular-nums}}
+caption{{padding:.65rem .85rem;text-align:left;font-weight:600;background:#1d2634}}
+td,th{{text-align:left;vertical-align:top;padding:.55rem .85rem;border-top:1px solid #354356}}
+thead th{{background:#273345;border-color:#48576b;font-size:.875rem}}
+tbody tr:nth-child(even){{background:#222d3d}}
+td small,th small{{display:block;margin-top:.15rem;color:#becada;font-weight:400}}
+.table-scroll{{overflow-x:auto;margin:.75rem 0 1.25rem;border:1px solid #354356;border-radius:8px}}
+.table-scroll:focus-visible,summary:focus-visible{{outline:2px solid #a8d6ff;outline-offset:2px}}
+.table-scroll table{{min-width:29rem}}
+.table-scroll .method-detail{{min-width:45rem}}
+.time-cell,.count-cell{{white-space:nowrap}}
+.count-cell{{text-align:right}}
+details{{margin:1rem 0}}
+summary{{cursor:pointer;font-weight:600;width:fit-content}}
 video{{width:100%;background:#080a0e}} h2{{font-size:1rem}} a{{color:#a8d6ff}} select{{font:inherit}}
 aside.empty,aside.findings{{background:#1d2634;border-left:3px solid #a8d6ff;padding:.75rem 1rem;border-radius:6px}}
 aside.empty h2,aside.findings h2{{font-size:1.25rem;margin:0}} aside.empty p{{margin:.45rem 0 0}}
@@ -769,7 +784,7 @@ aside.findings li{{margin:.4rem 0}}
 .team[data-color="white"]{{border-top:3px solid #eef1f8}}
 .team h3{{margin:0 0 .6rem;font-size:1rem}} .team p{{margin:0}}
 .team table{{width:100%;padding:0;font-variant-numeric:tabular-nums}}
-.event-evidence{{margin:1.5rem 0;overflow-x:auto}}
+.event-evidence{{margin:1.5rem 0}}
 .event-evidence h2{{font-size:1.25rem}}
 </style><h1>Shot review</h1><p>{html.escape(video.name)} · {counts}</p>
 {summary}<p><a href="events.csv">Events CSV</a> ·
@@ -781,8 +796,9 @@ aside.findings li{{margin:.4rem 0}}
 <div class="event-evidence" lang="en">
 <h2>Automatic shot detection diagnostics</h2>
 <p>Rim anchors are reference positions used to follow the hoop. Ball detections count sampled frames with at least one accepted ball box. Shot candidates count events inferred from ball tracks.</p>
+<div class="table-scroll" tabindex="0" aria-label="Shot detection diagnostics table">
 <table><thead><tr><th>Video interval</th><th>Rim anchors</th><th>Ball detections / frames sampled</th><th>Shot candidates</th></tr></thead>
-<tbody>{summaries}</tbody></table></div>{playback}</html>"""
+<tbody>{summaries}</tbody></table></div></div>{playback}</html>"""
     (output / "review.html").write_text(content, encoding="utf-8")
 
 
